@@ -1,0 +1,44 @@
+# Infrastructure only. The engine's own processes (API, SMTP server, worker) run with uv.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: engine
+      POSTGRES_PASSWORD: engine
+      POSTGRES_DB: mail_engine
+    ports:
+      - "5436:5432"   # 5436 on the host, so it doesn't clash with the agent's Postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U engine -d mail_engine"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6381:6379"   # 6381, so it doesn't clash with the agent's Redis
+
+  # Raw .eml files and attachments, over the S3 API (AWS S3 in production).
+  # MinIO's images are no longer public, so SeaweedFS. No auth locally.
+  s3:
+    image: chrislusf/seaweedfs:latest
+    command: server -s3 -dir=/data -s3.port=8333
+    ports:
+      - "9100:8333"
+    volumes:
+      - s3data:/data
+
+  # "The rest of the internet": catches every email sent to an outside address.
+  # UI: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+volumes:
+  pgdata:
+  s3data:
