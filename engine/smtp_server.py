@@ -20,7 +20,14 @@ class InboundHandler:
         # Reject unknown recipients during the SMTP conversation, so the sender's own
         # server bounces it; accepting and dropping it later would lose mail silently.
         # Only our inboxes are accepted, so this is never an open relay.
-        if not await asyncio.to_thread(inbox_exists, address):
+        try:
+            exists = await asyncio.to_thread(inbox_exists, address)
+        except Exception:
+            # Couldn't check (database down): "try again later", not a 5xx, which would
+            # make the sender bounce a valid email.
+            logger.exception("Could not look up recipient %s", address)
+            return "451 4.3.0 Temporary failure, please retry"
+        if not exists:
             return "550 5.1.1 No such mailbox here"
         envelope.rcpt_tos.append(address.lower())
         return "250 OK"

@@ -6,6 +6,7 @@ from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import formataddr, getaddresses, make_msgid
+from html.parser import HTMLParser
 
 from engine.config import get_settings
 
@@ -59,6 +60,44 @@ def _body(msg: EmailMessage, subtype: str) -> str | None:
         return part.get_payload(decode=True).decode("utf-8", errors="replace")
 
 
+class _HtmlText(HTMLParser):
+    """The visible text of an HTML body, with a line break wherever a block ends."""
+
+    SKIP = frozenset({"head", "script", "style"})
+    BLOCKS = frozenset({"br", "p", "div", "li", "tr", "blockquote",
+                        "h1", "h2", "h3", "h4", "h5", "h6"})
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skipping += 1
+        elif tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP:
+            self._skipping = max(0, self._skipping - 1)
+        elif tag in self.BLOCKS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self._skipping:
+            self.parts.append(data)
+
+
+def html_to_text(html: str) -> str:
+    """For emails sent as HTML only, so the text fields aren't empty."""
+    parser = _HtmlText()
+    parser.feed(html)
+    parser.close()
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 def extract_new_text(text: str) -> str:
     """The new part of a reply, without the quoted history below it. A heuristic."""
     lines = text.splitlines()
@@ -78,6 +117,7 @@ def parse(raw: bytes) -> ParsedEmail:
             headers[name] = ""
     message_ids = _ids(headers.get("Message-ID"))
     in_reply_to = _ids(headers.get("In-Reply-To"))
+    html = _body(msg, "html")
     attachments = [
         ParsedAttachment(
             filename=part.get_filename(),
@@ -97,8 +137,8 @@ def parse(raw: bytes) -> ParsedEmail:
         cc=_addresses(msg, "cc"),
         reply_to=_addresses(msg, "reply-to"),
         subject=headers.get("Subject", ""),
-        text=_body(msg, "plain") or "",
-        html=_body(msg, "html"),
+        text=_body(msg, "plain") or (html_to_text(html) if html else ""),
+        html=html,
         headers=headers,
         attachments=attachments,
     )
