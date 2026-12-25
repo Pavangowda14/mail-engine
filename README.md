@@ -4,6 +4,9 @@ A small self-hosted email engine. It receives email over SMTP for its own inboxe
 it into threads, notifies your app with a signed webhook, and sends replies and new emails
 through a REST API.
 
+It powers the [AI Email Assistant](https://github.com/Pavangowda14/AI-Email-Assistant), an
+agent that answers emails in the same thread.
+
 Everything runs locally. Mail to outside addresses is caught by Mailpit, never really sent.
 
 ## Demo
